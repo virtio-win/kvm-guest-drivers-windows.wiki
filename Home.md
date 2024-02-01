@@ -10,7 +10,7 @@
 
 * [NetKVM - WMI tool](https://github.com/virtio-win/kvm-guest-drivers-windows/wiki/NetKVM-WMI-interface-(netkvm-wmi.cmd))
 
-* [Using DMA in Virtio WDF drivers](https://github.com/virtio-win/kvm-guest-drivers-windows/wiki/Virtio-Wdf)
+* [Using DMA in Virtio WDF drivers](https://github.com/virtio-win/kvm-guest-drivers-windows/wiki/Using-DMA-in-Virtio-Wdf-drivers)
 
 * [Virtiofs - Shared file system](https://github.com/virtio-win/kvm-guest-drivers-windows/wiki/Virtiofs:-Shared-file-system)
 
