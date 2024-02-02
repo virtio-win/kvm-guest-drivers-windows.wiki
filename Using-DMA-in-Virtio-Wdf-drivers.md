@@ -101,17 +101,17 @@ The API for that is asynchronous because the WDF DMA API is also asynchronous, m
 To initiate the DMA operation the driver uses following sequence of operations
 1. Define procedure that will called to provide scatter-gather table with following prototype:
 
-``BOOLEAN (*VirtIOWdfDmaTransactionCallback)(PVIRTIO_DMA_TRANSACTION_PARAMS)``
+``BOOLEAN (*VirtIOWdfDmaTransactionCallback)(PVIRTIO_DMA_TRANSACTION_PARAMS Parameters)``
 
 2. Define locally and fill VIRTIO_DMA_TRANSACTION_PARAMS structure:
-* (IN part, the driver fills)
+* **_(IN part, the driver fills)_**
 * PVOID param1; /* scratch field to be used by the callback */
 * PVOID param2; /* scratch field to be used by the callback */
 * WDFREQUEST req; /* NULL */
 * PVOID buffer;   /* buffer with data to be sent */
 * ULONG size;     /* amount of data to be copied from buffer */
 * ULONG allocationTag; /* used by the library for buffer reallocation */
-* (the library fills when calls the callback procedure)
+* **_(the library fills when calls the callback procedure)_**
 * WDFDMATRANSACTION transaction;
 * PSCATTER_GATHER_LIST sgList;
 
@@ -119,10 +119,45 @@ To initiate the DMA operation the driver uses following sequence of operations
 ``BOOLEAN VirtIOWdfDeviceDmaTxAsync(VirtIODevice *vdev, PVIRTIO_DMA_TRANSACTION_PARAMS params, VirtIOWdfDmaTransactionCallback callback)``
 
 4. The library procedure reallocates and copies the content of the buffer and the VIRTIO_DMA_TRANSACTION_PARAMS structure, creates WDF DMA transaction object and starts it's execution. The WDF framework requests the HAL to map the reallocated buffer and provide the resulting scatther-gather list to the callback procedure.
-5. If the buffer was mapped successfully, the driver callback procedure is called. It is expected to program device DMA with the provided scatter-gather table
+5. If the buffer was mapped successfully, the driver callback procedure is called on IRQL=DISPATCH. It is expected to program device DMA with the provided scatter-gather table
+6. If the callback procedure fails to use the scatter-gather table (I hardly can expect other reason than too many fragments) it should:
+* call ``VirtIOWdfDeviceDmaTxComplete(virtio_device, Parameters->transaction)``
+* return false
+7. If the callback procedure successfully populates the physical addresses provided in the scatter-gather table, it should:
+* save Parameters->transaction field in the data structure associated with the virtio queue entry
+* return true
+8. When the virtqueue entry is consumed by the device, call ``VirtIOWdfDeviceDmaTxComplete(virtio_device, transaction)``
+* the library finishes the transaction and the scatter-gather table mapping finishes it's lifecycle
 
+## Using memory buffers of WDF write request for guest-to-device DMA
 
-## Using memory buffers of WDF write request
+The sequence of the operations is similar to the previous one (when the driver-owned buffer is used):
+1. The driver defines the callback procedure
+
+``BOOLEAN (*VirtIOWdfDmaTransactionCallback)(PVIRTIO_DMA_TRANSACTION_PARAMS Parameters)``
+2. The driver defines lokally and fills VIRTIO_DMA_TRANSACTION_PARAMS structure:
+* WDFREQUEST req = WDF request
+* PVOID buffer = NULL
+* ULONG size = 0  /* ignored */
+* ULONG allocationTag = 0; /* ignored */
+3. **The driver must leave the WDF write request uncancellable**
+4. The driver calls
+
+``BOOLEAN VirtIOWdfDeviceDmaTxAsync(VirtIODevice *vdev, PVIRTIO_DMA_TRANSACTION_PARAMS params, VirtIOWdfDmaTransactionCallback callback)``
+5. The library request to map the buffer associated with the request and on HAL callback calls the driver callback on IRQL=DISPATCH
+6. If the driver fails to populate the scatter-gather table into virtqueue entry, it:
+* can complete the WDF request with failure status
+* call ``VirtIOWdfDeviceDmaTxComplete(virtio_device, Parameters->transaction)``
+* return false
+7. If the driver succeeds to populate the virtqueue entry, it should:
+* saves the Parameters->transaction field and WDF request handle in the data structure associated with the entry
+8. When the virtqueue entry is consumed by the device, the driver should:
+* call ``VirtIOWdfDeviceDmaTxComplete(virtio_device, Parameters->transaction)``
+* complete the WDF request with successful status
+
+**Important note:**
+
+If the WDF request is cancellable, the driver has a problematic flow in case of request's cancellation. There is no possibility to cancel the virtqueue entry after it is pushed to the virtqueue. The driver should call ``VirtIOWdfDeviceDmaTxComplete(virtio_device, transaction)`` some time. It is possible that the device will consume data from physical address that is not valid anymore.
 
 ## Open issues and points to improve
 
