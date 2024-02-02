@@ -7,21 +7,123 @@ All the operations required for DMA transfer must be implemented via WDF DMA API
 
 Virtio-WDF library includes necessary procedures to simplify implementation of DMA transfer between guest driver and virtio PCI device.
 
-Initialization
+## Initialization
 
-Clean-up:
+No special initialization for DMA operations.
+When the driver calls VirtIOWdfInitialize (typically from EvtDevicePrepareHardware procedure) the library initializes also WDFDMAENABLER object for the device. The library uses it during device lifecycle for DMA operations.
 
-Allocation of physical memory suitable for DMA transfer
+## Clean-up:
 
-Contiguous memory blocks
+No special clean-up for DMA operations.
+When the driver calls VirtIOWdfShutdown (typically from EvtDeviceReleaseHardware) the library destroys also WDFDMAENABLER object
 
-Obtaining physical address 
+## Allocation of contiguous memory buffer suitable for DMA transfer
 
-Sliced memory blocks
+Use this method of allocation when you need memory blocks of one or more 4K pages
 
-Obtaining physical address 
+``void *VirtIOWdfDeviceAllocDmaMemory(VirtIODevice *vdev, size_t size, ULONG groupTag)``
 
-Using virtual memory buffers
+**size** - block size to allocate
 
-Using memory buffers of to WDF output requests
+**groupTag** - optional value that the driver can use for memory allocation. All the DMA buffers allocated with the same non-zero tag can be freed together, see **VirtIOWdfDeviceFreeDmaMemoryByTag** below
+
+Return value:
+
+in case of error: NULL
+
+in case of success: virtual address of the beginning of the allocated memory block
+
+**IRQL: PASSIVE**
+
+## Obtaining physical address of the location inside allocated memory block:
+
+``PHYSICAL_ADDRESS VirtIOWdfDeviceGetPhysicalAddress(VirtIODevice *vdev, void *va)``
+
+**va** - virtual address inside previously allocated memory block
+
+Return value:
+
+in case of error: NULL address
+
+in case of success: physical address of the provided virtual address
+
+**IRQL: <= DISPATCH**
+
+## Freeing of previously allocated memory block(s)
+
+void VirtIOWdfDeviceFreeDmaMemory(VirtIODevice *vdev, void *va)
+
+void VirtIOWdfDeviceFreeDmaMemoryByTag(VirtIODevice *vdev, ULONG groupTag)
+
+**va** - virtual address previously returned by VirtIOWdfDeviceAllocDmaMemory
+
+**groupTag** - non-zero tag provided previously to VirtIOWdfDeviceAllocDmaMemory
+
+**IRQL: PASSIVE**
+
+## Allocation of sliced memory block
+
+Use this method of allocation when you need many small chunks of physical memory of the same size
+
+``PVIRTIO_DMA_MEMORY_SLICED VirtIOWdfDeviceAllocDmaMemorySliced(VirtIODevice *vdev, size_t blockSize, ULONG sliceSize)``
+
+This procedure allocates block of one or more 4K pages from which you can allocate and free small memory slices.
+
+It returns a pointer to a library-allocated structure VIRTIO_DMA_MEMORY_SLICED
+
+IRQL: PASSIVE
+
+structure VIRTIO_DMA_MEMORY_SLICED includes 3 methods:
+* PVOID (*get_slice)(PVIRTIO_DMA_MEMORY_SLICED, PHYSICAL_ADDRESS *ppa)
+
+The procedure allocates a slice from the block, fills the physical address of the slice and returns its virtual address
+
+**IRQL: >= DISPATCH**
+
+* void  (*return_slice)(PVIRTIO_DMA_MEMORY_SLICED, PVOID va)
+
+This procedure returns the previosly allocated slice back to the block
+
+**IRQL: >= DISPATCH**
+
+* void  (*destroy)(PVIRTIO_DMA_MEMORY_SLICED)
+
+The procedure frees the entire allocated block.
+
+**IRQL: PASSIVE**
+
+## Using driver-owned virtual memory buffers for DMA (guest-to-device direction only)
+
+The library allows to convert any driver-owned memory buffer to scatter-gather table of physical fragments to be used for guest-to-device DMA operation.
+
+The API for that is asynchronous because the WDF DMA API is also asynchronous, mapping of the buffer is executed by HAL on DISPATCH and requires the callback that receives the final mapping of the buffer. In order to avoid any misunderstanding with the lifetime of the buffer, the library reallocates the buffer and copies the content of the original buffer to the reallocated one.
+
+To initiate the DMA operation the driver uses following sequence of operations
+* Define procedure that will called to provide scatter-gather table with following prototype:
+
+``BOOLEAN (*VirtIOWdfDmaTransactionCallback)(PVIRTIO_DMA_TRANSACTION_PARAMS)``
+* Define locally and fill VIRTIO_DMA_TRANSACTION_PARAMS structure:
+
+> typedef struct virtio_dma_transaction_params
+> {
+>
+> /* IN, the driver fills */
+> PVOID param1; /* scratch field to be used by the callback */
+> PVOID param2; /* scratch field to be used by the callback */
+> WDFREQUEST req; /* NULL */
+> PVOID buffer;   /* buffer with data to be sent */
+> ULONG size;     /* amount of data to be copied from buffer */
+> ULONG allocationTag; /* used by the library for buffer reallocation */
+> /* the library fills when calls the callback */
+> WDFDMATRANSACTION transaction;
+> PSCATTER_GATHER_LIST sgList;
+> }VIRTIO_DMA_TRANSACTION_PARAMS, *PVIRTIO_DMA_TRANSACTION_PARAMS;
+
+
+
+
+
+## Using memory buffers of WDF write request
+
+## Open issues and points to improve
 
