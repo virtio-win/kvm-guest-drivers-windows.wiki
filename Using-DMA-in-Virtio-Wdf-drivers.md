@@ -51,9 +51,9 @@ in case of success: physical address of the provided virtual address
 
 ## Freeing of previously allocated memory block(s)
 
-void VirtIOWdfDeviceFreeDmaMemory(VirtIODevice *vdev, void *va)
+``void VirtIOWdfDeviceFreeDmaMemory(VirtIODevice *vdev, void *va)``
 
-void VirtIOWdfDeviceFreeDmaMemoryByTag(VirtIODevice *vdev, ULONG groupTag)
+``void VirtIOWdfDeviceFreeDmaMemoryByTag(VirtIODevice *vdev, ULONG groupTag)``
 
 **va** - virtual address previously returned by VirtIOWdfDeviceAllocDmaMemory
 
@@ -99,28 +99,27 @@ The library allows to convert any driver-owned memory buffer to scatter-gather t
 The API for that is asynchronous because the WDF DMA API is also asynchronous, mapping of the buffer is executed by HAL on DISPATCH and requires the callback that receives the final mapping of the buffer. In order to avoid any misunderstanding with the lifetime of the buffer, the library reallocates the buffer and copies the content of the original buffer to the reallocated one.
 
 To initiate the DMA operation the driver uses following sequence of operations
-* Define procedure that will called to provide scatter-gather table with following prototype:
+1. Define procedure that will called to provide scatter-gather table with following prototype:
 
 ``BOOLEAN (*VirtIOWdfDmaTransactionCallback)(PVIRTIO_DMA_TRANSACTION_PARAMS)``
-* Define locally and fill VIRTIO_DMA_TRANSACTION_PARAMS structure:
 
-> typedef struct virtio_dma_transaction_params
-> {
->
-> /* IN, the driver fills */
-> PVOID param1; /* scratch field to be used by the callback */
-> PVOID param2; /* scratch field to be used by the callback */
-> WDFREQUEST req; /* NULL */
-> PVOID buffer;   /* buffer with data to be sent */
-> ULONG size;     /* amount of data to be copied from buffer */
-> ULONG allocationTag; /* used by the library for buffer reallocation */
-> /* the library fills when calls the callback */
-> WDFDMATRANSACTION transaction;
-> PSCATTER_GATHER_LIST sgList;
-> }VIRTIO_DMA_TRANSACTION_PARAMS, *PVIRTIO_DMA_TRANSACTION_PARAMS;
+2. Define locally and fill VIRTIO_DMA_TRANSACTION_PARAMS structure:
+* (IN part, the driver fills)
+* PVOID param1; /* scratch field to be used by the callback */
+* PVOID param2; /* scratch field to be used by the callback */
+* WDFREQUEST req; /* NULL */
+* PVOID buffer;   /* buffer with data to be sent */
+* ULONG size;     /* amount of data to be copied from buffer */
+* ULONG allocationTag; /* used by the library for buffer reallocation */
+* (the library fills when calls the callback procedure)
+* WDFDMATRANSACTION transaction;
+* PSCATTER_GATHER_LIST sgList;
 
+3. Call the library procedure
+``BOOLEAN VirtIOWdfDeviceDmaTxAsync(VirtIODevice *vdev, PVIRTIO_DMA_TRANSACTION_PARAMS params, VirtIOWdfDmaTransactionCallback callback)``
 
-
+4. The library procedure reallocates and copies the content of the buffer and the VIRTIO_DMA_TRANSACTION_PARAMS structure, creates WDF DMA transaction object and starts it's execution. The WDF framework requests the HAL to map the reallocated buffer and provide the resulting scatther-gather list to the callback procedure.
+5. If the buffer was mapped successfully, the driver callback procedure is called. It is expected to program device DMA with the provided scatter-gather table
 
 
 ## Using memory buffers of WDF write request
