@@ -144,6 +144,7 @@ The sequence of the operations is similar to the previous one (when the driver-o
 4. The driver calls
 
 ``BOOLEAN VirtIOWdfDeviceDmaTxAsync(VirtIODevice *vdev, PVIRTIO_DMA_TRANSACTION_PARAMS params, VirtIOWdfDmaTransactionCallback callback)``
+
 5. The library request to map the buffer associated with the request and on HAL callback calls the driver callback on IRQL=DISPATCH
 6. If the driver fails to populate the scatter-gather table into virtqueue entry, it:
 * can complete the WDF request with failure status
@@ -161,3 +162,4 @@ If the WDF request is cancellable, the driver has a problematic flow in case of 
 
 ## Open issues and points to improve
 
+* The library configures the WDF DMA enabler the same way for all the devices: maximum transfer size = 256 MB, unlimited number of fragments. Most of devices use short buffers for communication. But some of devices might be able to use large buffers when the number of fragments in fact might be limited. Need to verify that the API and the driver function corrrectly with large buffers.
