@@ -1,5 +1,3 @@
-# !!WIP not finished!!
-
 # Steps required for building
 
 ## For Windows 10, Windows Server 2022
